@@ -10,37 +10,61 @@ permissions:
   actions: read
   contents: read
 
+env:
+  NX_COMMIT_SHA: ${{ github.sha }}
+
 jobs:
-  main:
+  pull-request:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - &checkout
+        uses: actions/checkout@v4
         with:
           filter: tree:0
           fetch-depth: 0
+          persist-credentials: false
 
-      
-      - run: corepack enable
-      
-      # This enables task distribution via Nx Cloud
-      # Run this command as early as possible, before dependencies are installed
-      # Learn more at https://nx.dev/ci/reference/nx-cloud-cli#npx-nxcloud-startcirun
-      # Connect your workspace by running "nx connect" and uncomment this line to enable task distribution
-      # - run: yarn dlx nx start-ci-run --distribute-on="3 linux-medium-js" --stop-agents-after="build"
-
-      
-      # Cache node_modules
-      - uses: actions/setup-node@v4
+      - &verify-commit
+        run: test "$(git rev-parse HEAD)" = "$NX_COMMIT_SHA"
+      - &corepack
+        run: corepack enable
+      - &node
+        uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: 'yarn'
-       
-      - run: yarn install --immutable
+      - &install
+        run: yarn install --immutable
+        env:
+          NX_NO_CLOUD: 'true'
 
-
-      # Prepend any command with "nx record --" to record its logs to Nx Cloud
-      # - run: yarn nx record -- echo Hello World
+      # All PRs use the workspace's read-only default, including same-repo PRs.
       - run: yarn nx run-many -t lint test build
-      # Nx Cloud recommends fixes for failures to help you get CI green faster. Learn more: https://nx.dev/ci/features/self-healing-ci
       - run: yarn nx fix-ci
-        if: always()
+        if: ${{ !cancelled() }}
+
+  main:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment:
+      name: nx-cloud
+      deployment: false
+    env:
+      # Never fall back to the anonymous cache on main.
+      NX_NO_CLOUD: ${{ !github.ref_protected || !secrets.NX_CLOUD_ACCESS_TOKEN }}
+    steps:
+      - *checkout
+      - *verify-commit
+      - *corepack
+      - *node
+      - *install
+      - name: Check Nx Cloud access
+        if: env.NX_NO_CLOUD == 'true'
+        run: echo "::warning::Running without Nx Cloud. Check main protection and the nx-cloud environment secret."
+      - run: yarn nx run-many -t lint test build
+        env: &trusted-nx
+          NX_CLOUD_ACCESS_TOKEN: ${{ github.ref_protected && secrets.NX_CLOUD_ACCESS_TOKEN || '' }}
+      - run: yarn nx fix-ci
+        if: ${{ !cancelled() && env.NX_NO_CLOUD == 'false' }}
+        env: *trusted-nx
