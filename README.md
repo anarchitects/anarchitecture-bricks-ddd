@@ -364,6 +364,23 @@ nx run forms-nest-example:contract-test
 nx run forms-angular-example:contract-test
 ```
 
+## Nx Cloud cache access
+
+Keep the workspace default **read-only**. Pull requests use the workspace ID in
+`nx.json`. Treat their outputs as untrusted and never publish or deploy them.
+
+For pushes to protected `main`, maintainers should create a read-write
+[Nx Cloud CI access token](https://nx.dev/docs/kb/access-tokens) and store it as
+`NX_CLOUD_ACCESS_TOKEN` only in the GitHub Actions environment `nx-cloud`.
+Restrict that environment to the exact branch `main` and require pull requests
+on the branch. Keep the token out of repository and organization secrets.
+If protection or the token is missing, CI warns and runs without Nx Cloud.
+
+After a cache security incident, run `yarn nx reset` in each local checkout and
+on any persistent runner before rebuilding. To verify a rollout, compare the
+checked-out SHA and author in Nx Cloud with the corresponding GitHub Actions
+run for both a PR merge ref and a push to `main`.
+
 ## Key Nx Targets
 
 | Command                                             | Description                                               |
